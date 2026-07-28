@@ -10,7 +10,7 @@ You can install **MO2GP** either directly from GitHub or by cloning the reposito
 Use `pip` to install the latest version from the `main` branch:
 
 ```bash
-pip install git+https://github.com/Ijoanito/MO2GP.git
+pip install git+https://github.com/prabhakarlab/MO2GP.git
 ```
 
 ### **Option 2 — Editable Install (Development Mode)**
