@@ -16,7 +16,7 @@ pip install git+https://github.com/prabhakarlab/MO2GP.git
 ### **Option 2 — Editable Install (Development Mode)**
 ```bash
 # Clone the repository
-git clone https://github.com/Ijoanito/MO2GP.git
+git clone https://github.com/prabhakarlab/MO2GP.git
 
 # Enter the project directory
 cd MO2GP
