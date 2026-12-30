@@ -4,7 +4,7 @@ from joblib import Parallel, delayed
 from tqdm import tqdm
 import numpy as np
 from scipy.fft import fft
-from copy import deepcopy as dcp
+from inspect import signature
 from sklearn.decomposition import PCA
 
 class ShapeAlign:
@@ -17,16 +17,16 @@ class ShapeAlign:
         A list of raw input contours as numpy arrays.
     N : int 
         Total number of contours.
-    contours : list
+    contours : np.ndarray
         Processed contours after interpolation and normalization.
-    dft : np.ndarray
-        Discrete Fourier Transform (DFT) representation of contours.
-    scaled_mft : np.ndarray
-        Magnitude-scaled feature representation of each contours.
-    selected_features :np.ndarray
-        Retrieves the specific feature from scaled_mftbased on the indices defined in idx.
+    dft : np.ndarray or None
+        Discrete Fourier Transform (DFT) representation of contours, retained if keep_intermediate=True.
+    scaled_mft : np.ndarray or None
+        Magnitude-scaled feature representation of each contour, retained if keep_intermediate=True.
+    selected_features : np.ndarray
+        Indices of selected features in scaled_mft.
     shape_embedding : np.ndarray
-        Principal Component Analysis (PCA) embeddings of shape descriptors.
+        Principal Component Analysis (PCA) embedding of selected Fourier features.
     descriptor : np.ndarray
         Computed shape descriptors.
     
@@ -105,10 +105,11 @@ class ShapeAlign:
             "roundness": roundness,
             "solidity": solidity
         }
-        descriptors = np.array([
-            [descriptor_functions[d](contours[i].astype('float32')) for d in desc]
-            for i in tqdm(range(len(contours)), desc='Compute simple descriptors', position=0, leave=True)
-        ]) 
+        descriptors = np.empty((len(contours), len(desc)), dtype=np.float64) if len(contours) else np.array([])
+        for i in tqdm(range(len(contours)), desc='Compute simple descriptors', position=0, leave=True):
+            contour = contours[i].astype('float32')
+            cache = {}
+            descriptors[i] = [descriptor_functions[d](contour, _cache=cache) for d in desc]
         
         return descriptors
 
@@ -123,7 +124,7 @@ class ShapeAlign:
         num_workers=1
     ):
         """
-        Preprocesses raw contours by interpolating.
+        Preprocesses raw contours by centering, orientation, interpolation and optional smoothing and scaling.
     
         Parameters:
         -----------
@@ -131,8 +132,8 @@ class ShapeAlign:
             Number of points to interpolate each contour to. [Default = 250].
         n_smooth : int
             Number of times to apply smoothing. 0 means no smoothing. [Default = 0]. 
-        scale : str
-            Feature for scale-normalization ('perimeter' or 'area'). [Default = 'perimeter']
+        scale : str or None
+            Feature for scale-normalization ('perimeter', 'area', or None for no scaling). [Default = 'perimeter']
         show_progress : bool
             Whether to show a progress bar. [Default = True]
         num_workers : int
@@ -142,25 +143,30 @@ class ShapeAlign:
         
         # Enable tqdm tracking for joblib
         if num_workers > 1:
-            contours = Parallel(n_jobs=num_workers, backend='loky')(
+            # Stream ordered results when supported by the installed joblib.
+            options = {'return_as': 'generator'} if 'return_as' in signature(Parallel).parameters else {}
+            contours = Parallel(n_jobs=num_workers, backend='loky', **options)(
                 delayed(preprocess)(self.raw_contours[i], n_interp, n_smooth, scale) 
                 for i in tqdm(range(self.N), desc='Preprocessing contours', disable=disable_progress, position=0, leave=True)
             )
         else:
             
-            contours = [preprocess(self.raw_contours[i], n_interp, n_smooth, scale)
-                        for i in tqdm(range(self.N), desc='Preprocessing contours', disable=disable_progress, position=0, leave=True)]
+            contours = (preprocess(self.raw_contours[i], n_interp, n_smooth, scale)
+                        for i in tqdm(range(self.N), desc='Preprocessing contours', disable=disable_progress, position=0, leave=True))
         
-        self.contours = np.array(contours).astype(np.float64)
+        processed = np.empty((self.N, n_interp, 2), dtype=np.float64) if self.N else np.array([], dtype=np.float64)
+        for i, contour in enumerate(contours):
+            processed[i] = contour
+        self.contours = processed
     
     def get_embedding(
         self, 
         get_descriptor=True,
         desc=None,
-        kernel=1,
         feature_select='variance',
         thrs=None,
         pcs=None,
+        keep_intermediate=False,
     ):
         """
         Computes shape embeddings using Fourier Transform and PCA.
@@ -168,55 +174,54 @@ class ShapeAlign:
         Parameters:
         -----------
         get_descriptor : bool, default=True
-            Whether to compute standard shape descriptors alongside the embeddings.
+            Whether to compute standard shape descriptors on the preprocessed contours.
         desc : list of str, optional
             A list of specific descriptor names to compute if `get_descriptor` is True. 
             Options include: 'area', 'aspect_ratio', 'circularity', 'eccentricity', 
             'extent', 'perimeter', 'roundness', 'solidity'. If None, a default set 
             of descriptors is computed.
-        kernel : {1,2,3,4}, default=1
-            The kernel used for spectral modulation. 
         feature_select : {'variance', 'mean'}, default='variance'
             Method to select the most relevant features from the scaled Fourier transform.
-            - 'variance' : Retains coefficients with a variance above `thrs`.
-            - 'mean'     : Retains coefficients with a mean value above `thrs`.
+            - 'variance' : Retains coefficients with a variance >= `thrs`.
+            - 'mean'     : Retains coefficients with a normalized mean >= `thrs`.
         thrs : float, optional
             The numerical threshold utilized by the `feature_select` method. 
-            If None, it defaults to 0.01 when using 'variance', and 0.05 when using 'mean'.
+            If None, it defaults to 0.01 when using 'variance', and 0.005 when using 'mean'.
         pcs : int, optional
             The maximum number of principal components to retain during PCA. 
-            If None, the algorithm determines the optimal number based on variance.
+            If None, the algorithm determines the number based on differences in explained variance.
+            PCA computes at most 100 components.
+        keep_intermediate : bool, default=False
+            Retain dft and scaled_mft for downstream analysis. If False, both attributes are None.
         """
         
         if self.contours is None:
             raise ValueError("Contours must be preprocessed before embedding computation.")
 
+        if len(self.contours) == 0:
+            raise ValueError("At least one preprocessed contour is required.")
+
         # Create complex contours
-        contours = dcp(self.contours)
+        contours = self.contours
         x = contours[:, :, 0]  # Extract x coordinates
         y = contours[:, :, 1]  # Extract y coordinates
         complex_contours = (x + 1j * y)
 
         # Compute Fourier Transform and scale it
-        dft = fft(complex_contours, axis=1)
+        dft = fft(complex_contours, axis=1, overwrite_x=True)
+        del complex_contours
         n_points = np.arange(dft.shape[1])
         A = (2 * np.pi * n_points) / len(n_points)
-        if kernel == 1:
-            # kernel = [1, 1, 0, -1, -1]
-            W = 2 * 1j * (np.sin(A) + np.sin(2 * A))
-        elif kernel == 2:
-            # kernel = [1, 0, 0, 0, -1]
-            W = 2 * 1j * np.sin(2 * A)
-        elif kernel == 3:
-            # kernel = [1, 0, -1]
-            W = 2 * 1j * np.sin(A)
-        elif kernel == 4:
-            # kernel = [1, -1]
-            W = np.cos(A) - 1 + 1j * np.sin(A)
-        else:
-            raise ValueError("Error: Only values [1, 2, 3, 4] are accepted for kernel.")
+        # kernel = [1, 1, 0, -1, -1]
+        W = 2 * 1j * (np.sin(A) + np.sin(2 * A))
         features = np.sqrt(1 + np.abs(W)**2 + np.abs(W)**4)
-        scaled_mft = features * np.abs(dft)
+        scaled_mft = np.abs(dft)
+        if not keep_intermediate:
+            dft = None
+        if scaled_mft.dtype == np.result_type(features, scaled_mft):
+            np.multiply(features, scaled_mft, out=scaled_mft)
+        else:
+            scaled_mft = features * scaled_mft
 
         # Feature select
         if feature_select == 'variance':
@@ -231,7 +236,12 @@ class ShapeAlign:
             idx = np.where(np.mean(temp, axis=0) >= thrs)[0]
         else:
             raise ValueError("Error: Only values [variance, mean] are accepted for feature_select.")
+        del temp
+        if len(idx) == 0:
+            raise ValueError("No Fourier features passed the feature-selection threshold.")
         selected_mft = scaled_mft[:,idx]
+        if not keep_intermediate:
+            scaled_mft = None
 
         ## Dimension reduction (PCA)
         pca = PCA(n_components=min(100, np.min(selected_mft.shape)))
@@ -245,10 +255,16 @@ class ShapeAlign:
                 pcs = pcs[-1] + 2
             else:
                 pcs = len(var_rat)
-        elif pcs > min(selected_mft.shape):
-            print('Number of pcs is smaller than input dimension')
-            print('Changing pcs to ', min(selected_mft.shape))
-            pcs = min(selected_mft.shape)
+        elif pcs > pca_data.shape[1]:
+            print('Number of pcs exceeds the available PCA components')
+            print('Changing pcs to ', pca_data.shape[1])
+            pcs = pca_data.shape[1]
+
+        del selected_mft, pca
+        embedding = pca_data[:,:pcs]
+        if embedding.shape[1] != pca_data.shape[1]:
+            embedding = embedding.copy(order='K')
+        del pca_data
         
         ## Compute Cells descriptors
         descriptors = None
@@ -261,5 +277,5 @@ class ShapeAlign:
         self.dft = dft
         self.scaled_mft = scaled_mft
         self.selected_features = idx
-        self.shape_embedding = pca_data[:,:pcs]
+        self.shape_embedding = embedding
         self.descriptor = descriptors

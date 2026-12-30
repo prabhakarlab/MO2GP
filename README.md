@@ -1,5 +1,5 @@
 # MO2GP Project
-**Morphology O(2)-invariant General-purpose Projection (MO2GP)** is a shape embedding algorithm that is invariant to rotation, reflection, scale, and translation. MO2GP uses Fourier descriptors of complex-plane representations of contour position and regularity, with dimensionality reduction for noise reduction and scalability. It is highly efficient and suitable for large-scale morphological datasets. The pipeline is implemented in Python and can be run using Jupyter Notebooks or standard scripts.<br>
+**Morphology O(2)-invariant General-purpose Projection (MO2GP)** is a shape embedding algorithm that is invariant to rotation, reflection, and translation, with scale invariance enabled by default. MO2GP uses Fourier descriptors of complex-plane representations of contour position and regularity, with dimensionality reduction for noise reduction and scalability. It is highly efficient and suitable for large-scale morphological datasets. The pipeline is implemented in Python and can be run using Jupyter Notebooks or standard scripts.<br>
 
 ## 📥 How to Install
 
@@ -7,7 +7,7 @@ You can install **MO2GP** either directly from GitHub or by cloning the reposito
 
 ### Option 1 — Install Directly from GitHub
 
-Use `pip` to install the latest version from the `main` branch:
+Use `pip` to install the latest version from the default branch:
 
 ```bash
 pip install git+https://github.com/prabhakarlab/MO2GP.git
@@ -16,7 +16,7 @@ pip install git+https://github.com/prabhakarlab/MO2GP.git
 ### **Option 2 — Editable Install (Development Mode)**
 ```bash
 # Clone the repository
-git clone https://github.com/Ijoanito/MO2GP.git
+git clone https://github.com/prabhakarlab/MO2GP.git
 
 # Enter the project directory
 cd MO2GP
@@ -25,16 +25,19 @@ cd MO2GP
 pip install -e .
 ```
 
-### **The test after installation**
-```bash
+### **Test after installation**
+```python
 import numpy as np
 from mo2gp import ShapeAlign  
 
-# Example: Create a simple circle contour
+# Example: Create a circle and an ellipse
 circle = np.array([[np.cos(t), np.sin(t)] for t in np.linspace(0, 2*np.pi, 100, endpoint=False)])
+ellipse = circle * np.array([2, 1])
 
-shapes = ShapeAlign([circle])
+shapes = ShapeAlign([circle, ellipse])
 shapes.preprocess_contours()
+shapes.get_embedding()
+print(shapes.shape_embedding.shape)
 ```
 
 ## Example Datasets
@@ -64,23 +67,26 @@ labels = simulation_data["labels"]
 ### Run MO2GP analysis 
 This step is where the MO2GP takes place. MO2GP Shape embedding uses the **ShapeAlign** class, which preprocess the raw shape outlines (contours) and performs advanced shape analysis using Fourier transforms and dimensionality reduction.<br>
 
-First step is the **preprocess_contours**, a method to standardize all the contours to ensure all the contours are comparable. It processes the raw contours by centering, orienting (ensure the contour has clockwise orientation and is closed), interpolation, smoothing , and normalize the contour. <br>
+First step is the **preprocess_contours**, a method to standardize all the contours to ensure they are comparable. It processes the raw contours by centering, orienting (ensuring consistent orientation and closure during preprocessing), interpolation, optional smoothing, and optional scaling. <br>
 
-The **preprocess_contours** step has several parameters, including **num_workers**, **n_interp**, **n_smooth**, and **scale**: <br>
+The **preprocess_contours** step has several parameters, including **num_workers**, **n_interp**, **n_smooth**, **scale**, and **show_progress**: <br>
 1. *n_interp*   : Number of points to interpolate. Default is *250*. <br>
 2. *n_smooth*   : Number of smoothing iterations to apply. Default is *0* (no smoothing). <br>
-3. *scale*      : Method for scaling the contours to make them size-invariant. Options are *'perimeter'* or *'area'*. Default is *'perimeter'*.<br>
-4. *num_workers*: The number of parallel workers to use for processing. Default is 1. <br>
+3. *scale*      : Method for scaling the contours to make them size-invariant. Options are *'perimeter'*, *'area'*, or *None* (no scaling, retaining size information). Default is *'perimeter'*.<br>
+4. *num_workers*: The number of parallel workers to use for preprocessing. Default is 1. <br>
+5. *show_progress*: Whether to display the preprocessing progress bar. Default is True. <br>
 
-Second step is the **get_embedding**, a method to processes the standardized shapes, extract the final embeddings and (optionally) calculate contours shape descriptors. It has several parameters including **get_descriptor**, **desc**, **kernel**, **feature_select**, **thrs**, and **pcs**. <br>
+Second step is the **get_embedding**, a method to process the standardized shapes, extract the final embeddings and (optionally) calculate shape descriptors from the preprocessed contours. It has several parameters including **get_descriptor**, **desc**, **feature_select**, **thrs**, **pcs**, and **keep_intermediate**. <br>
 1. *get_descriptor*     : Whether to compute shape descriptors alongside embedding. Default is True. <br>
 2. *desc*               : A list of specific descriptors to compute. Options are 'area', 'aspect_ratio', 'circularity', 'eccentricity', 'extent', 'perimeter', 'roundness', 'solidity'. If None, it will compute ['aspect_ratio', 'circularity', 'eccentricity', 'extent', 'roundness', 'solidity', 'area']. Default is None. <br>
-3. *kernel*             : kernel used for spectral modulation to control smoothing and detail sensitivity. Options are [1='heavy smoothing',2='moderate smoothing',3='low smoothing',4='no smoothing']. Default is *1* (recommended to keep the default value).. <br>
-4. *feature_select*     : Select the most relevant features {variance/mean}. Default is *variance*. <br>
-5. *thrs*               : Numerical threshold utilized by *feature_select* method. If None, it defaults to *0.01* when using *variance*, and *0.05* when using *mean*. Defaults is *None*. <br>
-6. *pcs*                : Number of principal components to retain. If None, the algorithm determines the optimal number based on variance. Defaults is *None*. <br>
+3. *feature_select*     : Select the most relevant Fourier features based on variance or normalized mean. Default is *'variance'*. <br>
+4. *thrs*               : Numerical threshold utilized by the *feature_select* method. If None, it defaults to *0.01* when using *variance*, and *0.005* when using *mean*. Default is *None*. <br>
+5. *pcs*                : Number of principal components to retain (up to 100, subject to the input dimensions). If None, the algorithm determines the number based on differences in explained variance. Default is *None*. <br>
+6. *keep_intermediate*  : Whether to retain the intermediate Fourier transform (`dft`) and scaled Fourier features (`scaled_mft`) for downstream analysis. Default is False to reduce memory usage; both attributes are then None. <br>
 
-Finally, the quality of the shape embeddings is evaluated using a modified silhouette score where we first find the average score for each specific group, then final silhouette score was then determined by taking the average of these per group means.
+**Note:** The former `kernel` parameter has been removed. Spectral modulation uses the previous default (`kernel=1`).
+
+Finally, the quality of the shape embeddings is evaluated using a modified silhouette score where we first find the average score for each specific group, then determine the final score by taking the average of these per-group means.
 
 In this tutorial, we will use the default parameters.<br>
 
@@ -106,6 +112,15 @@ def silhouette_score(dataIn, labels, metric='euclidean'):
 
 ss = silhouette_score(shape_embedding, labels, metric='euclidean')
 print(f"Silhouette Score: {ss}, Embedding Shape: {shape_embedding.shape}")
+```
+
+By default, `shape_embedding`, `contours`, `descriptor` (if requested), and `selected_features` (indices of selected Fourier features) are retained. If the intermediate Fourier features are needed, use the following instead of `model_align.get_embedding()`:
+
+```python
+model_align.get_embedding(keep_intermediate=True)
+z_mft = np.abs(model_align.dft)
+scaled_mft = model_align.scaled_mft
+selected_mft = scaled_mft[:, model_align.selected_features]
 ```
 
 ### Visualize the UMAP

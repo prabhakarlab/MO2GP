@@ -4,6 +4,12 @@ Finally, we applied shape embedding to our in-house spatial transcriptomics data
 These clean data, which has already undergone quality control, batch correction, clustering, and cell-type annotation (as described in detail in our paper), is provided in the `datasets` module.
 
 ## Load Contour and Metadata
+This tutorial requires additional Python packages for the downstream spatial transcriptomics analysis. Install them if needed:
+
+```bash
+pip install scanpy anndata statsmodels igraph leidenalg
+```
+
 ```python
 import numpy as np
 import pandas as pd
@@ -128,7 +134,7 @@ plt.show()
 ```
 ![Healthy_BMMC_UMAP](../tutorials/VeraFISH_Healthy_BMMC_results/UMAP_BMMC_monocytes_DPT_aspect_ratio.png)
 
-To quantify morphological trajectory, we computed shape-based Diffusion Pseudotime (sDPT) for each cells (graph-based distance from the round nucleus) and then followed by normalization step. As shown in the UMAP, the most-round nucleus was assigned to a sDPT=0 (aspect ratio ~ 1) and the most irregular nucleus was assigned to sDPT=1. 
+To quantify morphological trajectory, we computed shape-based Diffusion Pseudotime (sDPT) for each cell using diffusion distances on the neighborhood graph constructed from the MO2GP embeddings (X_pca), not from the UMAP coordinates. The nucleus with the lowest radial standard deviation was selected as the root (sDPT=0), and the largest finite pseudotime was normalized to 1. The sDPT values are visualized on the UMAP.
 
 
 ## Visualize the contour representative 
@@ -330,7 +336,7 @@ def calculate_and_plot_enrichment_RatioOfFolds(
 ```
 
 ## Local Enrichment using 1000 neighbors
-For each cell, a local neigborhood was determine using k-nearest neighbors(k=1000) 
+For each cell, a local neighborhood was determined using the connectivity graph constructed with k-nearest neighbors (k=1000).
 ```python
 
 sdata.obs['celltype'] = adata.obs['celltype'].values
@@ -389,6 +395,7 @@ adata_s = adata.copy()
 print(sdata_s.shape, adata_s.shape)
 
 # Filter genes to speed up the process
+adata_s.X = adata_s.layers['counts'].copy()
 scanpy.pp.filter_genes(adata_s, min_cells=0.05 * adata_s.n_obs)
 
 # --- Step 2: Bin Pseudotime  ---
@@ -411,6 +418,7 @@ ino = 0
 for i in range(len(bins)-1):
     label[np.where((dpt_pseudotime >= bins[i]) & (dpt_pseudotime < bins[i+1]))] = ino
     ino = ino + 1
+label[dpt_pseudotime == bins[-1]] = len(bins) - 2
 label = label.astype('int')
 adata_s.obs['bin'] = label
 adata_s.obs['library_size'] = adata_s.layers['counts'].sum(axis=1)
@@ -489,7 +497,7 @@ results_nb_df['bin_coeff'] = 20*results_nb_df['bin_coeff']
 # Filter for statistically significant genes
 filtered_nb_df = results_nb_df[results_nb_df['mean_exp'] > 0.05]
 filtered_nb_df = filtered_nb_df[filtered_nb_df['p_adj'] < 0.1]
-filtered_nb_df = filtered_nb_df[np.abs(filtered_nb_df['bin_coeff']) > np.log2(1.1)]
+filtered_nb_df = filtered_nb_df[np.abs(filtered_nb_df['bin_coeff']) > np.log(1.1)]
 
 data_values = filtered_nb_df.values
 column_labels = filtered_nb_df.columns
@@ -553,11 +561,11 @@ for i, row in down_gene.sort_values('p_adj').head(15).iterrows():
             fontsize=10, va='center', ha='right')
 
 # Threshold lines
-ax.vlines(x=[np.log2(1.1), -np.log2(1.1)], colors='k', ymin=0, ymax=16, linestyles='--')
+ax.vlines(x=[np.log(1.1), -np.log(1.1)], colors='k', ymin=0, ymax=16, linestyles='--')
 ax.hlines(y=1, colors='k', xmin=-0.8, xmax=0.4, linestyles='--')
 ax.set_title('Healthy BMMC Shape Associated Genes', fontsize=25)
 ax.set_ylabel('-Log10(p_adj)', fontsize=18)
-ax.set_xlabel('log2_OddRatio', fontsize=18)
+ax.set_xlabel('ln(Fold Change)', fontsize=18)
 ax.tick_params(axis='both', labelsize=15)
 ax.set_xlim(-0.8, 0.4)
 ax.set_ylim(0, 16)

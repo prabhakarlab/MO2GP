@@ -1,5 +1,5 @@
 """
-shapealign package
+mo2gp package
 
 Provides:
 - ShapeAlign class for contour preprocessing, feature extraction, and embedding.
