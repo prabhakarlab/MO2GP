@@ -2,7 +2,7 @@ import cv2 as cv
 import numpy as np
 
 '''
-This module implements functions for computing morphological features from segmentation masks:
+This module implements functions for computing morphological features from ordered contour coordinates:
 - Area
 - Perimeter
 - Circularity
@@ -16,9 +16,19 @@ This module implements functions for computing morphological features from segme
 - Equivalent diameter
 - Aspect ratio
 - Roundness
+
+OpenCV expects contours with dtype float32 or int32.
 '''
 
-def area(mask):
+# Reuse OpenCV measurements when several descriptors use the same contour.
+def _measure(mask, cache, func, *args):
+    if cache is None:
+        return func(mask, *args)
+    if func not in cache:
+        cache[func] = func(mask, *args)
+    return cache[func]
+
+def area(mask, _cache=None):
     """
     Computes area of a shape defined by points in `mask`.
     Args:
@@ -30,9 +40,9 @@ def area(mask):
     """
     if mask is None or len(mask) < 3:
         return 0.0
-    return cv.contourArea(mask)
+    return _measure(mask, _cache, cv.contourArea)
 
-def perimeter(mask):
+def perimeter(mask, _cache=None):
     """
     Computes perimeter of a shape defined by points in `mask`.
     Args:
@@ -44,9 +54,9 @@ def perimeter(mask):
     """
     if mask is None or len(mask) < 2:
         return 0.0
-    return cv.arcLength(mask, closed=True)
+    return _measure(mask, _cache, cv.arcLength, True)
 
-def circularity(mask):
+def circularity(mask, _cache=None):
     """
     Computes circularity of a shape defined by points in `mask`.
     Circularity is defined as (4 * pi * area / perimeter ** 2). 
@@ -60,13 +70,13 @@ def circularity(mask):
     """
     if mask is None or len(mask) < 3:
         return np.nan
-    perimeter = cv.arcLength(mask, closed=True)
-    area = cv.contourArea(mask)
+    perimeter = _measure(mask, _cache, cv.arcLength, True)
+    area = _measure(mask, _cache, cv.contourArea)
     if perimeter == 0:
         return np.nan
     return (4 * np.pi * area) / perimeter ** 2
 
-def solidity(mask):
+def solidity(mask, _cache=None):
     """
     Computes solidity of a shape defined by points in `mask`.
     Solidity is defined as the ratio of the area of the shape to the area of its
@@ -80,14 +90,14 @@ def solidity(mask):
     """
     if mask is None or len(mask) < 3:
         return np.nan
-    area = cv.contourArea(mask)
+    area = _measure(mask, _cache, cv.contourArea)
     hull = cv.convexHull(mask)
     convex_area = cv.contourArea(hull)
     if convex_area == 0:
         return np.nan
     return area / convex_area
 
-def extent(mask):
+def extent(mask, _cache=None):
     """
     Computes extent of a shape defined by points in `mask`.
     Extent is defined as the ratio of the area of the shape to the area of its minimum rotated bounding box.
@@ -101,17 +111,18 @@ def extent(mask):
     """
     if mask is None or len(mask) < 3:
         return np.nan
-    area = cv.contourArea(mask)
-    (_,_), (width, height), _ = cv.minAreaRect(mask)
+    area = _measure(mask, _cache, cv.contourArea)
+    (_,_), (width, height), _ = _measure(mask, _cache, cv.minAreaRect)
     bounding_area = width * height
     if bounding_area == 0:
         return np.nan
     return area / bounding_area
 
-def eccentricity(mask):
+def eccentricity(mask, _cache=None):
     """
     Computes eccentricity of a shape defined by points in `mask`.
-    Eccentricity is the ratio of the distance between the foci of the ellipse and its major axis length.
+    Eccentricity is the ratio of the distance between the foci and the major axis length
+    of the fitted ellipse.
     Args:
         mask (numpy.ndarray): array of size n x 2, where n is the number of points
             in the contour. The points are expected to be in order along the
@@ -123,7 +134,7 @@ def eccentricity(mask):
     if mask is None or len(mask) < 5:
         return np.nan
     try:
-        (_, _), (minor_axis, major_axis), _ = cv.fitEllipse(mask)
+        (_, _), (minor_axis, major_axis), _ = _measure(mask, _cache, cv.fitEllipse)
         if major_axis == 0:
             return np.nan
         return np.sqrt(1 - (minor_axis ** 2 / major_axis ** 2))
@@ -168,13 +179,13 @@ def minor_axis_length(mask):
 
 def max_feret_diameter(mask):
     """
-    Computes max feret diameter of the shape defined by points in `mask`.
+    Computes a max Feret diameter proxy using the longer side of the minimum rotated bounding box.
     Args:
         mask (numpy.ndarray): array of size n x 2, where n is the number of points
             in the contour. The points are expected to be in order along the
             contour of the shape.
     Returns:
-        float: the max Feret diameter of the shape
+        float: the max Feret diameter proxy of the shape
     """
     if mask is None or len(mask) < 2:
         return np.nan
@@ -183,13 +194,13 @@ def max_feret_diameter(mask):
 
 def min_feret_diameter(mask):
     """
-    Computes min feret diameter of the shape defined by points in `mask`.
+    Computes a min Feret diameter proxy using the shorter side of the minimum rotated bounding box.
     Args:
         mask (numpy.ndarray): array of size n x 2, where n is the number of points
             in the contour. The points are expected to be in order along the
             contour of the shape.
     Returns:
-        float: the min Feret diameter of the shape
+        float: the min Feret diameter proxy of the shape
     """
     if mask is None or len(mask) < 2:
         return np.nan
@@ -211,11 +222,11 @@ def equivalent_diameter(mask):
     area = cv.contourArea(mask)
     return np.sqrt(4 * area / np.pi)
 
-def aspect_ratio(mask):
+def aspect_ratio(mask, _cache=None):
     """
     Computes aspect ratio of a shape defined by points in `mask`.
-    Aspect ratio is defined as the ratio of major axis to minor axis of the
-    ellipse fitted to the shape.
+    Aspect ratio is defined as the ratio of the longer to shorter side of the
+    minimum rotated bounding box.
     Args:
         mask (numpy.ndarray): array of size n x 2, where n is the number of points
             in the contour. The points are expected to be in order along the
@@ -225,17 +236,17 @@ def aspect_ratio(mask):
     """
     if mask is None or len(mask) < 2:
         return np.nan
-    (_, _), (width, height), _ = cv.minAreaRect(mask)
+    (_, _), (width, height), _ = _measure(mask, _cache, cv.minAreaRect)
     min_dim = min(width, height)
     if min_dim == 0:
         return np.nan
     return max(width, height) / min_dim
 
-def roundness(mask):
+def roundness(mask, _cache=None):
     """
     Computes roundness of a shape defined by points in `mask`.
     Roundness is defined as (4 * area) / (pi * major axis ** 2), where the area
-    and major axis are of the ellipse fitted to the shape.
+    is the contour area and major axis is obtained from the fitted ellipse.
     Args:
         mask (numpy.ndarray): array of size n x 2, where n is the number of points
             in the contour. The points are expected to be in order along the
@@ -247,8 +258,8 @@ def roundness(mask):
     if mask is None or len(mask) < 5:
         return np.nan
     try:
-        area = cv.contourArea(mask)
-        (_, _), (_, major_axis), _ = cv.fitEllipse(mask)
+        area = _measure(mask, _cache, cv.contourArea)
+        (_, _), (_, major_axis), _ = _measure(mask, _cache, cv.fitEllipse)
         if major_axis == 0:
             return np.nan
         return (4 * area) / (np.pi * major_axis ** 2)

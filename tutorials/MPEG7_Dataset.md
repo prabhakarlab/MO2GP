@@ -1,12 +1,12 @@
 # 3. MPEG-7 Dataset 
-Next, we utilized the widely recognized MPEG-7 Dataset.The dataset consists of 1,400 images across 70 fundamental shape categories (20 images per category) and is a standard benchmark for evaluating the performance of shape similarity methods.<br>
+Next, we utilized the widely recognized MPEG-7 Dataset. The dataset consists of 1,400 images across 70 fundamental shape categories (20 images per category) and is a standard benchmark for evaluating the performance of shape similarity methods.<br>
 
 Reference:<br>
 https://dabi.temple.edu/external/shape/MPEG7/dataset.html<br>
 
 The raw images of MPEG dataset underwent an image preprocessing pipeline to extract the largest contour, following the same method used for Swedish Leaf dataset. The preprocessed contour, image, and label files are available in the MO2GP `datasets` module.
 
-In this tutorial, we focused on a few subset of the MPEG-7 dataset to showcase the MO2GP shape embedding analysis. While the pipeline supports the full 70 shape category, visualizing a subset of the dataset ensures that the resulting UMAP clusters remain distinct and easy to analyze for the user.<br>
+In this tutorial, we focused on a few subsets of the MPEG-7 dataset to showcase the MO2GP shape embedding analysis. While the pipeline supports the full 70 shape categories, visualizing a subset of the dataset ensures that the resulting UMAP clusters remain distinct and easy to analyze for the user.<br>
 
 ## 3a. MPEG7 dataset 15 shapes
 
@@ -226,7 +226,7 @@ plt.show()
 ![MPEG7_15shape_Contour](../tutorials/MPEG_results/MPEG7_MO2GP_UMAP_15groups_contours.png)
 
 ## 3b. MPEG7 dataset device groups
-This subset of MPEG7 dataset consist of 10 shape groups labelled as device_0 till device_9. The "devices" range from smooth, recognizable geometric shapes to more complex, jagged forms.
+This subset of MPEG7 dataset consists of 10 shape groups labelled as device0 to device9. The "devices" range from smooth, recognizable geometric shapes to more complex, jagged forms.
 
 ### Load the file and visualize 
 ```python
@@ -240,7 +240,7 @@ all_contours = mpeg7_data["contour"]
 all_images = mpeg7_data["images"]
 all_labels = mpeg7_data["labels"]
 
-# 2. Define the 15 target shapes
+# 2. Define the 10 target shapes
 target_shapes = ['device0', 'device1', 'device2', 'device3', 'device4',
                  'device5', 'device6', 'device7', 'device8', 'device9']
 
@@ -309,7 +309,7 @@ print(f"Silhouette Score: {ss:.4f}, Embedding Shape: {shape_embedding.shape}")
 import umap
 import matplotlib.pyplot as plt
 
-# Define a list of 15 distinct RGB colors 
+# Define a list of 10 distinct RGB colors
 color_list = [
     (0.788, 0.498, 0.498), # brown
     (0, 0, 0),             # black
@@ -448,7 +448,7 @@ all_contours = mpeg7_data["contour"]
 all_images = mpeg7_data["images"]
 all_labels = mpeg7_data["labels"]
 
-# 2. Define the 15 target shapes
+# 2. Define the 5 target shapes
 target_shapes = ['apple','device9','HCircle','octopus','pocket']
 
 # 3. Create a boolean mask to filter the dataset
@@ -548,7 +548,7 @@ for shape in np.unique(labels):
 ax.axis('equal')
 ax.set_xlabel('UMAP1', fontsize=12)
 ax.set_ylabel('UMAP2', fontsize=12)
-ax.set_title(f'Subset of MPEG-7 Dataset UMAP devices, SI={ss:.4f}', fontweight='bold', fontsize=24)
+ax.set_title(f'Subset of MPEG-7 Dataset UMAP circle groups, SI={ss:.4f}', fontweight='bold', fontsize=24)
 
 # Position the legend outside the plot
 plt.legend(title='Shapes', loc='center left', bbox_to_anchor=(1, 0.5), fontsize=14)
@@ -622,7 +622,7 @@ legend_elements = [
 ax.axis('equal')
 ax.set_xlabel('UMAP1', fontsize=12)
 ax.set_ylabel('UMAP2', fontsize=12)
-ax.set_title(f'Subset of MPEG-7 Dataset UMAP devices, SI={ss:.4f}', fontweight='bold', fontsize=24)
+ax.set_title(f'Subset of MPEG-7 Dataset UMAP circle groups, SI={ss:.4f}', fontweight='bold', fontsize=24)
 
 # Position the legend outside the plot
 ax.legend(handles=legend_elements, title='Shapes', loc='center left', bbox_to_anchor=(1.02, 0.5), fontsize=14)
@@ -649,7 +649,7 @@ all_contours = mpeg7_data["contour"]
 all_images = mpeg7_data["images"]
 all_labels = mpeg7_data["labels"]
 
-# 2. Define the 15 target shapes
+# 2. Define the 3 target shapes
 target_shapes = ['horseshoe','lizzard','sea_snake']
 
 # 3. Create a boolean mask to filter the dataset

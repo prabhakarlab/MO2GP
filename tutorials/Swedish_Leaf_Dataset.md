@@ -5,7 +5,7 @@ Reference:<br>
 Söderkvist, O. J. O. (2001). Computer vision classification of leaves from Swedish trees (Master's Thesis). Linköping University.
 
 ## Images Preprocessing <br>
-Since, MO2GP utilizes continuous contour from each object as the primary input, we need to preprocess workflow the original leaf images. Here, we extracted the largest external contour and generates a corresponding binary mask for each sample using opencv pipeline. <br>
+Since MO2GP utilizes the continuous contour from each object as the primary input, we need to preprocess the original leaf images. Here, we extracted the largest external contour and generated a corresponding binary mask for each sample using an OpenCV pipeline. <br>
 
 These contours, along with their associated labels and processed images, have been pre-packaged for downstream shape embedding and are automatically available through the MO2GP `datasets` module. <br>
 
@@ -43,7 +43,7 @@ plt.show()
 ```
 ![Leaf_Image](../tutorials/Swedish_Leaf_data_results/leaf_image.png)
 ![Leaf_Contour](../tutorials/Swedish_Leaf_data_results/leaf_contour.png)
-**Note:** In the source data, **11.Salix_sineria** is identical to **11.Salix_cineacea** in the manuscript. The original dataset contains a typo.
+**Note:** In the source data, **11.Salix_sinerea** is identical to **11.Salix_cineacea** in the manuscript. The original dataset contains a typo.
 
 
 ## Run MO2GP shape embedding 
